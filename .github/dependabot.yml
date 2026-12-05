@@ -1,0 +1,15 @@
+# Keeps the Actions used by .github/workflows/build.yml up to date.
+# Scoped to GitHub Actions only — the vendor/* submodules are upstream pins
+# bumped by the build itself, not by Dependabot.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns:
+          - "*"
