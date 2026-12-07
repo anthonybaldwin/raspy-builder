@@ -1,7 +1,10 @@
 name: build
 
 # arm64 image builder. Each entry in targets.json is an upstream project vendored
-# as a git submodule under vendor/ that ships a Dockerfile but publishes no image.
+# as a git submodule under vendor/ that publishes no image. It builds with the
+# upstream Dockerfile ("dockerfile", inside the context) or with one of ours
+# ("file", a repo path under dockerfiles/). "track": "tags" follows upstream's
+# newest vX.Y.Z tag instead of its default branch.
 # Builds each on a NATIVE arm64 runner (ubuntu-24.04-arm; free on public repos)
 # and pushes to GHCR. No PAT needed — GITHUB_TOKEN has packages:write.
 # Add a target: submodule under vendor/ + one entry in targets.json. No edits here.
@@ -35,6 +38,7 @@ on:
     branches: [main]
     paths:
       - "vendor/**"
+      - "dockerfiles/**"
       - ".gitmodules"
       - "targets.json"
 
@@ -77,6 +81,7 @@ jobs:
           force="${IN_FORCE:-false}"
 
           ctx() { jq -r --arg n "$1" '.[]|select(.name==$n).context' targets.json; }
+          field() { jq -r --arg n "$1" --arg f "$2" '.[]|select(.name==$n)[$f] // ""' targets.json; }
 
           # Targets in scope (all, or one named target).
           consider=()
@@ -97,24 +102,34 @@ jobs:
             changed="$(git diff --name-only "$base" HEAD || true)"
             for n in "${consider[@]}"; do
               c="$(ctx "$n")"
-              if grep -qx "$c" <<<"$changed" || grep -q "^${c}/" <<<"$changed"; then build+=("$n"); fi
+              f="$(field "$n" file)"
+              if grep -qx "$c" <<<"$changed" || grep -q "^${c}/" <<<"$changed" \
+                 || { [ -n "$f" ] && grep -qx "$f" <<<"$changed"; }; then build+=("$n"); fi
             done
           elif [ "$force" = "true" ]; then
             # Rebuild current pins, no upstream check.
             build=("${consider[@]}")
           else
-            # Watch: fast-forward each in-scope submodule; keep the ones that moved.
+            # Watch: move each in-scope submodule to its upstream; keep the ones that moved.
             for n in "${consider[@]}"; do
               c="$(ctx "$n")"
               before="$(git -C "$c" rev-parse HEAD)"
-              git submodule update --remote "$c"
+              if [ "$(field "$n" track)" = "tags" ]; then
+                # Releases only: the newest plain vX.Y.Z tag, never an untagged commit.
+                git -C "$c" fetch --quiet --tags origin
+                tag="$(git -C "$c" tag -l 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)"
+                if [ -z "$tag" ]; then echo "::error::No vX.Y.Z tag in $c"; exit 1; fi
+                git -C "$c" checkout --quiet --detach "$tag"
+              else
+                git submodule update --remote "$c"
+              fi
               after="$(git -C "$c" rev-parse HEAD)"
               if [ "$before" != "$after" ]; then build+=("$n"); fi
             done
             if [ ${#build[@]} -gt 0 ] && ! git diff --quiet; then
               git config user.name  "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              git commit -am "chore: bump ${build[*]} to upstream HEAD"
+              git commit -am "chore: bump ${build[*]} to latest upstream"
               git push
             fi
           fi
@@ -149,7 +164,18 @@ jobs:
 
       - name: Upstream version tag
         id: ver
-        run: echo "sha=$(git -C ${{ matrix.target.context }} rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          # A plain vX.Y.Z release tag when the pin sits on one, else the short sha.
+          # Upstream controls its tag names and this value becomes an image tag in
+          # a comma/newline-separated list, so accept nothing but that exact shape.
+          c="${{ matrix.target.context }}"
+          git -C "$c" fetch --quiet --tags origin || true
+          ver="$(git -C "$c" tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)"
+          if [ -z "$ver" ]; then ver="$(git -C "$c" rev-parse --short HEAD)"; fi
+          if ! printf '%s' "$ver" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'; then
+            echo "::error::Refusing unsafe image tag"; exit 1
+          fi
+          echo "sha=$ver" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v4
 
@@ -162,7 +188,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.target.context }}
-          file: ${{ matrix.target.context }}/${{ matrix.target.dockerfile }}
+          file: ${{ matrix.target.file || format('{0}/{1}', matrix.target.context, matrix.target.dockerfile) }}
           platforms: linux/arm64
           push: true
           provenance: false        # plain image manifest (not an OCI index) — friendlier to digest watchers

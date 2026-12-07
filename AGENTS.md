@@ -17,6 +17,11 @@ an application itself.
   bump. Fixes belong in the upstream project.
 - `targets.json` — the build manifest: one object per image,
   `{ "name", "context", "dockerfile" }`. `name` becomes `ghcr.io/<owner>/<name>`.
+  `"file"` (a repo path) replaces `"dockerfile"` when upstream ships none and we
+  supply one in `dockerfiles/`. `"track": "tags"` follows upstream's newest
+  `vX.Y.Z` tag instead of its default branch.
+- `dockerfiles/<name>.Dockerfile` — our packaging for an upstream without a
+  Dockerfile. Build upstream's source unmodified; the context is still `vendor/<name>`.
 - `.github/workflows/build.yml` — builds targets on a native arm64 GitHub runner
   and pushes to GHCR. A target builds **only when its submodule moves**, never on
   plain code/doc commits. Two jobs: `watch` decides what to build (and bumps moved

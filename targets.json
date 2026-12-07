@@ -1,4 +1,4 @@
 [
   { "name": "mlbserver",         "context": "vendor/mlbserver",         "dockerfile": "Dockerfile" },
-  { "name": "ebay-mcp",          "context": "vendor/ebay-mcp",          "dockerfile": "Dockerfile" }
+  { "name": "ebay-mcp",          "context": "vendor/ebay-mcp",          "file": "dockerfiles/ebay-mcp.Dockerfile", "track": "tags" }
 ]
