@@ -12,8 +12,10 @@ without waiting for an upstream change.
 
 ## Targets
 
-- `ebay-mcp` — [YosefHayim/ebay-mcp](https://github.com/YosefHayim/ebay-mcp), unmodified upstream Dockerfile
-  (Node 24), built on the existing native ARM64 runner; no local application or base-image override.
+- `ebay-mcp` — [YosefHayim/ebay-mcp](https://github.com/YosefHayim/ebay-mcp). Upstream 3.x is a
+  stdio-only server with no Dockerfile, so `dockerfiles/ebay-mcp.Dockerfile` packages its unmodified
+  source (Node 24, upstream lockfile). Follows release tags (`vX.Y.Z`), not every commit; the image is
+  tagged with the release as well as `latest`.
 - `mlbserver` — [tonywagner/mlbserver](https://github.com/tonywagner/mlbserver) (upstream does publish
   `tonywagner/mlbserver` on Docker Hub, but only sporadically — it trails master by months — so we build HEAD)
 
@@ -22,6 +24,8 @@ without waiting for an upstream change.
 ```bash
 git submodule add <url> vendor/<name>
 # add { "name", "context", "dockerfile" } to targets.json
+# or, with our own Dockerfile: { "name", "context", "file": "dockerfiles/<name>.Dockerfile" }
+# add "track": "tags" to follow upstream's newest vX.Y.Z tag instead of its branch
 git commit -am "add <name>" && git push   # builds the new target
 ```
 
